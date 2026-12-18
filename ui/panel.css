@@ -1,0 +1,30 @@
+:host{display:block;container-type:inline-size;color-scheme:light dark;--bg:#faf9f6;--ink:#242522;--soft:#595d58;--line:#d6d8d3;--accent:#23624e;--on:#fff;--gap:12px;--unit:4px;--hit:44px;--round:6px;--font:14px;--small:12px}
+@media(prefers-color-scheme:dark){:host{--bg:#202321;--ink:#f3f2ed;--soft:#bec6bf;--line:#414943;--accent:#a0dac2;--on:#19231d}}
+*{box-sizing:border-box;min-width:0}
+
+details{background:var(--bg);color:var(--ink);font:var(--font)/1.5 system-ui,sans-serif;border-radius:8px;overflow-wrap:anywhere;text-align:left}
+summary{padding:var(--gap);cursor:pointer;font-weight:600;min-height:var(--hit)}
+.body{padding:0 var(--gap) var(--gap)}
+button,input{background:transparent;border:1px solid var(--line);border-radius:var(--round);padding:0 var(--gap);min-height:var(--hit);color:inherit;font:inherit;max-width:100%}
+input{width:100%;font-size:16px}
+button{cursor:pointer;font-weight:500}
+button:disabled{opacity:.62;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.primary{color:var(--on);background:var(--accent);border-color:transparent}
+p,small,.row span,label{color:var(--soft);font-size:var(--small);margin:var(--unit) 0}
+p:empty,.edit:empty,small:empty{display:none}
+.mode{color:var(--accent);margin-bottom:var(--gap)}
+.actions,.buttons,.tools{display:flex;gap:calc(2 * var(--unit));flex-wrap:wrap}
+.actions button,.buttons button{flex:1 1 auto}
+.tools{margin:var(--gap) 0;border-bottom:1px solid var(--line)}
+.tools button,.row button{border:0;padding:0 calc(2 * var(--unit));border-radius:0}
+.tools button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);color:var(--accent);font-weight:650}
+.list{max-height:46vh;max-height:46dvh;overflow:auto;overscroll-behavior:contain;margin:var(--unit) 0 var(--gap)}
+.row{display:grid;align-items:center;grid-template-columns:1fr auto auto;gap:var(--unit);border-bottom:1px solid var(--line);padding:calc(2 * var(--unit)) 0;min-height:52px}
+.row strong,.row small{display:block;font-weight:500}
+.row button{color:var(--accent);min-width:var(--hit)}
+.empty{padding:var(--gap) 0}
+.edit{display:grid;gap:calc(2 * var(--unit));padding:var(--gap) 0}
+.edit p{margin:0}
+@container (min-width:640px){.actions button,.buttons button{flex:0 1 auto}.row{gap:var(--gap)}}
+[hidden]{display:none}

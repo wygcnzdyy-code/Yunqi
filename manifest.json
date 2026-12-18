@@ -1,0 +1,10 @@
+{
+    "display_name": "云启",
+    "loading_order": 90,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "author": "云启",
+    "version": "0.2.0-dev.4",
+    "auto_update": false
+}
