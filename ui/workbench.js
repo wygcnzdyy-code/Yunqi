@@ -36,14 +36,19 @@ export function workbench(host,session,options={}) {
     const states=new Map();
     const d=()=>session.catalog.current.data;
     const getScan=()=>session.scan()??scan;
-    const switcher=(options.switcher??createSwitcher)({context,getData:d,getScan,...journal(session.catalog)});
+    const switcher=(options.switcher??createSwitcher)({context,...(options.native?{tabRouting:true,life,onInvalid(){
+        const warning='云启线路已失效，当前使用酒馆原设置。请重新核对后再发送。';
+        msg(warning,true);
+        globalThis.toastr?.warning?.(warning);
+        refreshMain();
+    }}:{}),getData:d,getScan,...journal(session.catalog)});
     function msg(text,error=false) {
         notice.textContent=text;
         notice.className='notice'+(error?' error':'');
     }
     function status() {
         if(d().pendingSwitch)return msg('有未结束的切换，请到设置核对。',true);
-        msg(!options.demo&&!window.isSecureContext?'访问不安全 · 仅会话资料管理，请导出备份，勿填密钥':options.demo?'离线体验 · 虚构连接，不发送真实请求':session.cloud?'服务端版本 '+session.catalog.current.revision:session.device?'仅当前设备 · 建议另存副本':'仅当前会话 · 刷新前请导出副本');
+        msg(!options.demo&&!window.isSecureContext?options.native?'HTTP 未加密 · '+(session.cloud?'清单存于服务端':'清单仅本页有效')+'，建议启用 HTTPS':'访问不安全 · 仅会话资料管理，请导出备份，勿填密钥':options.demo?'离线体验 · 虚构连接，不发送真实请求':session.cloud?'服务端版本 '+session.catalog.current.revision:session.device?'仅当前设备 · 建议另存副本':'仅当前会话 · 刷新前请导出副本');
     }
     async function refreshMain() {
         const token=++epoch;
@@ -57,7 +62,7 @@ export function workbench(host,session,options={}) {
             for(const key of Object.keys(actual))delete actual[key];
         }
         for(const row of body.querySelectorAll('[data-connection]'))row.classList.toggle('current',row.dataset.connection===actual.connectionId);
-        main.textContent='主 API　'+(actual.model||inspect(context()).api||'未识别')+'　⌄';
+        main.textContent=(switcher.tab?.active()?'本页线路　':'主 API　')+(actual.model||inspect(context()).api||'未识别')+'　⌄';
         main.title=actual.connectionId?display(d(),actual.connectionId):'未核实模型来源';
     }
     function fail(error) {
@@ -118,16 +123,22 @@ export function workbench(host,session,options={}) {
         list.onscroll=()=>{if(list.isConnected)state.top=list.scrollTop;};
     }
     function changed(info) {
-        vault.prune(d());
+        vault.prune(d());const invalid=switcher.tab?.reconcile()===false;
         for(const state of states.values()){state.selected?.clear();state.batch=false;}
         back();draw();session.refresh();refreshMain();
-        if(info)msg(info);else status();
+        if(!invalid){if(info)msg(info);else status();}
     }
     function save(mutator,info,then) {
         return run(async()=>{
             const draft=session.catalog.current;
+            const known=new Set(draft.data.keys.map(k=>k.nativeId));
             await mutator(draft.data);
-            await session.catalog.save(draft);
+            const enrolled=draft.data.keys.some(k=>k.nativeId&&!known.has(k.nativeId));
+            try{await session.catalog.save(draft);}
+            catch(e){
+                if(enrolled&&session.store?.canEnroll)return msg('清单未确认写入。密钥可能已独立保存，请检查原生密钥库后重载。',true);
+                throw e;
+            }
             changed(info);
             then?.();
         },'正在保存并核对…');

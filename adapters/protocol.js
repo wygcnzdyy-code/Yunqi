@@ -21,10 +21,10 @@ function httpFault(status) {
     const detail=meanings[status] ?? (status>=500?'服务端异常':'请求失败');
     return new ApiFault('HTTP_'+status,'HTTP '+status+' · '+detail,status);
 }
-function checkPage() {
+function checkPage(allowHttp=false) {
     if(typeof location!=='undefined') {
         requireApi((location.protocol==='file:'&&globalThis.isSecureContext===true) || location.protocol==='https:' || (location.protocol==='http:' &&
-            ['localhost','127.0.0.1','[::1]'].includes(location.hostname)), 'INSECURE_PAGE','请使用 HTTPS 或本机酒馆。');
+            (allowHttp===true||['localhost','127.0.0.1','[::1]'].includes(location.hostname))), 'INSECURE_PAGE','请使用 HTTPS 或本机酒馆。');
     }
 }
 function typeFor(protocol) {
@@ -33,7 +33,7 @@ function typeFor(protocol) {
 }
 
 export async function timed(opts,action) {
-    checkPage();
+    checkPage(opts.allowHttp===true&&!!opts.token||opts.readOnlyHttp===true);
     const {timeoutMs=30000,signal}=opts;
     requireApi(Number.isInteger(timeoutMs) && timeoutMs>0 && timeoutMs<=120000,'TIME_LIMIT','超时范围为 1 至 120000 毫秒。');
     const controller=new AbortController();
@@ -113,8 +113,8 @@ function hostHeaders(context,omitContentType=false) {
     if(!omitContentType) headers.set('Content-Type','application/json');
     return headers;
 }
-export async function readReferences(send,protocol,context,signal) {
-    checkPage();
+export async function readReferences(send,protocol,context,signal,readOnlyHttp=false) {
+    checkPage(readOnlyHttp);
     const type=typeFor(protocol);
     const res=await responseFor(send,'/api/secrets/read',{method:'POST',headers:hostHeaders(context,true)},signal);
     const state=await readPacket(res,signal);

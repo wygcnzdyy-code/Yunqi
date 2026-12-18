@@ -7,7 +7,7 @@ function attach() {
     const root=document.createElement('section');
     root.id='amp-catalog-root';
     host.append(root);
-    const dispose=launch(root,()=>globalThis.SillyTavern?.getContext?.());
+    const dispose=launch(root,()=>globalThis.SillyTavern?.getContext?.(),{native:true});
     const observer=new MutationObserver(()=>{
         if (!root.isConnected) {
             observer.disconnect();

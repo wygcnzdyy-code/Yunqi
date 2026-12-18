@@ -11,16 +11,20 @@ function choose(d,target) {
 }
 export function confirmSwitch(a,changes) {
     return a.run(async()=>{
-        const diff=await a.switcher.preview(changes);
+        const diff=await a.switcher.preview(changes,{detailed:true});
         const d=a.d();
+        const tab=diff.find(x=>x.resource==='yunqi:tab');
         const rows=diff.map(x=>line(targetName(d,x.targetId),x.before+' → '+x.after+' · '+display(d,x.connectionId)));
-        a.detail('核对本次切换',...rows,el('p','保存后将重新读取实际设置。此步骤不验证付费生成。'),
-            !a.options.demo&&el('p','宿主会保存整份设置。请先关闭同账号其他窗口，避免覆盖其他更改。'+(a.session.cloud?'':'会话模式刷新即失去恢复记录，请先导出副本。'),'error'),
+        a.detail('核对本次切换',...rows,
+            tab&&el('code',tab.url+' · 密钥编号尾号 '+tab.nativeId.slice(-6)),
+            el('p',tab?'仅本页自定义聊天。将向上方地址发送后续对话，使用所选密钥。原生面板保持不变，刷新恢复原线路。仅核对路由与密钥编号，未验证实际生成。':'保存后将重新读取实际设置。此步骤不验证付费生成。'),
+            tab&&!window.isSecureContext&&el('p','HTTP 未加密，聊天和请求可能泄露或被篡改。','error'),
+            (!tab||diff.length>1)&&!a.options.demo&&el('p','宿主会保存整份设置。请先关闭同账号其他窗口，避免覆盖其他更改。'+(a.session.cloud?'':'会话模式刷新即失去恢复记录，请先导出副本。'),'error'),
             button('确认应用',()=>a.run(async signal=>{
-                const now=await a.switcher.preview(changes);
+                const now=await a.switcher.preview(changes,{detailed:true});
                 if(JSON.stringify(now)!==JSON.stringify(diff))throw Error('STALE_DRAFT');
                 await a.switcher.apply(changes,{signal});
-                a.changed('已回读连接设置。');
+                a.changed(tab?'已核对本页路由和密钥编号，尚未测试生成。':'已回读连接设置。');
             },'正在应用并回读…'),'primary'));
         a.status();
     },'正在检查入口和凭据…');
@@ -70,6 +74,9 @@ export function quick(a) {
     }
     target.onchange=()=>{s.target=target.value;results();refresh();};
     a.body.append(label('切换目标',target),live);
+    if(a.switcher.tab?.active())a.body.append(button('退出云启线路',()=>{
+        a.switcher.tab.reset();a.changed('已退出本页线路，后续请求使用酒馆原设置。');
+    }));
     const search=searchBox(a,'搜索模型、别名或渠道',results);
     const prev=button('上一个模型',()=>{
         if(!selected?.connectionId)return a.msg('请先核实当前连接。');

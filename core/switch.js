@@ -21,6 +21,7 @@ function route(data,connectionId) {
 }
 
 function known(data,state) {
+    if(state.nativeBase)return null;
     const keys=new Set(data.keys.filter(k=>k.type===state.type && k.nativeId===state.nativeId).map(k=>k.id));
     const providers=new Set(data.providers.filter(p=>p.protocol===state.protocol && endpoint(p.url)===state.url).map(p=>p.id));
     const models=new Set(data.models.filter(m=>m.remoteId===state.model).map(m=>m.id));
@@ -82,14 +83,14 @@ export class Registry {
 
 const retain=({adapter,...step})=>({...step,resource:adapter.resource});
 const summary=step=>({targetId:step.targetId,connectionId:step.connectionId,
-    previousConnectionId:step.previousConnectionId,before:step.before.model,after:step.after.model});
+    previousConnectionId:step.previousConnectionId,before:step.before.model||'酒馆原生',after:step.after.model||'酒馆原生'});
 
 export function coordinator({getData,resolve,onStage,onCommit,onRollback,exclusive,timeoutMs=20000}) {
     let busy=false, last=null, recovery=null, reason='';
-    async function open(data,targetId,signal) {
+    async function open(data,targetId,signal,desired) {
         const b=targetId==='main'?null:data.bindings.find(x=>x.id===targetId);
         requireSwitch(targetId==='main'||b,'副入口已移除。');
-        return resolve(b,signal);
+        return resolve(b,signal,desired);
     }
     async function inspect(targetId='main') {
         try {
@@ -106,14 +107,15 @@ export function coordinator({getData,resolve,onStage,onCommit,onRollback,exclusi
         const seen=new Set();
         const pairs=restore ? restore.map(x=>[x.targetId,x.previousConnectionId]) : expand(data,items);
         for (const [targetId,connectionId] of pairs) {
-            const adapter=await open(data,targetId,signal);
+            const old=restore?.find(x=>x.targetId===targetId);
+            const after=old?.before ?? route(data,connectionId);
+            if(!after.nativeId&&!after.nativeBase)throw new SwitchError('临时密钥仅供直连。请在渠道中绑定酒馆自定义密钥，或使用云启存储保存密钥后切换。');
+            const adapter=await open(data,targetId,signal,after);
             requireSwitch(!adapter.reason,adapter.reason);
             requireSwitch(!seen.has(adapter.resource),'多个条目指向同一实际入口。');
             seen.add(adapter.resource);
             const before=await adapter.read(signal);
-            const old=restore?.find(x=>x.targetId===targetId);
             if (old) requireSwitch(matches(before,old.after) && adapter.resource===old.resource,'连接已被外部修改，不能覆盖。');
-            const after=old?.before ?? route(data,connectionId);
             if (connectionId) {
                 const c=data.connections.find(x=>x.id===connectionId);
                 const p=data.providers.find(x=>x.id===c?.providerId);
@@ -121,17 +123,17 @@ export function coordinator({getData,resolve,onStage,onCommit,onRollback,exclusi
                 const k=data.keys.find(x=>x.id===c?.keyId);
                 requireSwitch(p?.enabled && !p.archived && m && !m.archived && !m.missing && k?.nativeId && !k.archived &&
                     matches(after,route(data,connectionId)),'目标已停用、下架或配置已变化。');
-                requireSwitch(m.capabilities?.includes(adapter.capability),'模型能力与连接入口不匹配，请先核对能力。');
+                requireSwitch((adapter.sessionRoute&&!m.capabilities?.length)||m.capabilities?.includes(adapter.capability),'模型能力与连接入口不匹配，请先核对能力。');
             }
             requireSwitch(adapter.capability!=='embedding','向量空间可能不兼容，请先独立评估索引迁移。');
-            requireSwitch(same(before,after),'当前适配器仅允许同协议、同地址、同活动密钥切换模型。');
+            requireSwitch(adapter.sessionRoute||same(before,after),'当前适配器仅允许同协议、同地址、同活动密钥切换模型。');
             await adapter.preflight(before,after,signal);
             result.push({adapter,targetId,connectionId,before,after,previousConnectionId:known(data,before)});
         }
         return result;
     }
-    async function preview(items) {
-        try {return (await bounded(s=>prepare(getData(),items,s),null,timeoutMs)).map(summary);}
+    async function preview(items,{detailed=false}={}) {
+        try {return (await bounded(s=>prepare(getData(),items,s),null,timeoutMs)).map(detailed?step=>({...summary(step),resource:step.adapter.resource,url:step.after.url,nativeId:step.after.nativeId}):summary);}
         catch(e) {throw failure(e);}
     }
 

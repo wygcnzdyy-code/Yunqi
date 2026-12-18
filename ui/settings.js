@@ -91,6 +91,7 @@ function review(a,json,mode,source,vaultFile) {
     if(mode==='replace'||vaultFile)rows.push(el('p','当前会话密钥将被清除。普通副本不含直连密钥，请先另存含密钥的加密文件。'));
     const confirm=button(mode==='merge'?'确认合并':'确认替换',()=>a.run(async()=>{
         await catalog.save(draft);
+        if(vaultFile||mode==='replace')a.switcher.tab?.reset();
         if(vaultFile)vaultFile.commit(catalog.current.data);else if(mode==='replace')a.vault.clear();
         a.changed();
     }),'primary');

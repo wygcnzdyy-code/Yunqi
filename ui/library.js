@@ -70,9 +70,31 @@ export function providers(a) {
 const keyTypes={custom:'api_key_custom',openai:'api_key_openai',anthropic:'api_key_claude',openrouter:'api_key_openrouter'};
 function directInput(a){
     const field=input('API Key','','password');
-    field.disabled=a.options.demo||!window.isSecureContext;
+    const http=!window.isSecureContext;
+    const [warning,accepted]=tick('HTTP 页面可能泄露密钥。已了解风险，本次允许填写。');
+    const [saveBox,persist]=tick('保存到酒馆密钥库，用于本页主聊天（仅 OpenAI 兼容）');
+    const canSave=a.options.native&&a.session.store?.canEnroll;
+    field.disabled=a.options.demo||http;
+    accepted.onchange=()=>{field.disabled=!accepted.checked;if(field.disabled)field.value='';};
     field.maxLength=2048;
-    return {field,row:label(field.disabled?'需安全连接才能填写 API Key':'API Key · 保留到刷新或手动清除',field)};
+    const row=el('div');
+    if(http&&a.options.native)row.append(warning);
+    row.append(label('API Key',field));
+    if(canSave)row.append(saveBox,el('small','聊天线路要求 SillyTavern 1.19.1 · 82b64a4，先在酒馆选自定义聊天补全。'));
+    row.append(el('small',canSave?'不勾选则仅本页拉取与诊断。保存后原生密钥独立保留，删除渠道不会删除它。':
+        a.options.native?'临时密钥用于拉取和诊断。主聊天请绑定原生密钥或安装云启存储。':'仅供本次直连，刷新即清除。'));
+    async function prepare(data,key,provider){
+        const raw=field.value.trim();
+        const commit=a.vault.prepare(data,key.id,raw);
+        if(canSave&&persist.checked){
+            if(provider.protocol!=='custom')throw Error('CUSTOM_ONLY');
+            try{key.nativeId=await a.session.store.enroll(provider.url,raw);}
+            catch{throw Error('ENROLL_UNKNOWN');}
+        }
+        field.value='';
+        return key.nativeId?null:commit;
+    }
+    return {field,row,prepare,persist};
 }
 function providerForm(a,p) {
     const d=a.d();
@@ -84,30 +106,36 @@ function providerForm(a,p) {
     const note=input('使用体验',p?.note),billing=input('计费方式',p?.billing),price=input('价格备注',p?.price),category=input('分类',p?.category),tags=input('标签，逗号分隔',p?.tags?.join(', '));
     const def=select('默认密钥',[['','不指定'],...d.keys.filter(k=>p&&k.providerId===p.id&&!k.archived).map(k=>[k.id,k.alias])],p?.defaultKeyId??'');
     const direct=directInput(a);
-    const alias=input('密钥别名','默认');
+    const alias=input('密钥别名','默认'),model=input('可选，填入后自动收藏');
     const save=button('保存渠道',()=>{
         let result,commit;
-        a.save(data=>{result=put(data,'providers',{...p,name:name.value.trim(),url:url.value.trim(),protocol:protocol.value,enabled:enabled.checked,
+        a.save(async data=>{result=put(data,'providers',{...p,name:name.value.trim(),url:url.value.trim(),protocol:protocol.value,enabled:enabled.checked,
             category:category.value.trim(),billing:billing.value,price:price.value,note:note.value,tags:parseTags(tags.value),defaultKeyId:def.value||null});
+            if(!p&&direct.persist.checked&&!direct.field.value.trim())throw Error('KEY_REQUIRED');
             if(!p&&direct.field.value){
                 const key=put(data,'keys',{alias:alias.value.trim(),providerId:result.id,type:keyTypes[result.protocol]});
-                commit=a.vault.prepare(data,key.id,direct.field.value);
-                direct.field.value='';
+                if(model.value.trim()){
+                    const m=put(data,'models',{keyId:key.id,providerId:result.id,remoteId:model.value.trim(),capabilities:['chat']});
+                    batch(data,[m.id],'favorite');
+                }
+                commit=await direct.prepare(data,byId(data.keys,key.id),result);
+            } else if(!p&&model.value.trim()){
+                throw Error('KEY_REQUIRED');
             }
         },null,()=>{commit?.();if(!p)keysPage(a,byId(a.d().providers,result.id));});
     },'primary');
-    a.detail(p?'编辑渠道':'新增渠道',label('名称',name),label('协议',protocol),label('Base URL',url),!p&&direct.row,!p&&label('密钥别名',alias),!p&&el('small','仅供拉取和诊断，聊天切换需要绑定酒馆当前密钥。长期保存请到设置 → 备份与恢复，导出含密钥的加密文件。'),
-        el('small','仅 HTTPS。修改地址后，关联模型的请求目的地也会改变。'),enable,p&&label('默认密钥',def),
+    a.detail(p?'编辑渠道':'新增渠道',label('名称',name),label('协议',protocol),label('Base URL',url),!p&&direct.row,!p&&label('密钥别名',alias),!p&&label('聊天模型 ID',model),!p&&save,
+        el('small','上游地址须为 HTTPS。修改地址后，关联模型的请求目的地也会改变。'),enable,p&&label('默认密钥',def),
         label('分类',category),label('标签',tags),label('计费方式',billing),label('价格',price),label('备注',note),
         p&&group(button('管理密钥',()=>keysPage(a,p)),button('复制为停用副本',()=>a.save(data=>copyProvider(data,p.id)))),
-        ...(p?lifecycle(a,'providers',p):[]),save);
+        ...(p?lifecycle(a,'providers',p):[]),p&&save);
 }
 function keysPage(a,p) {
     const keys=a.d().keys.filter(k=>k.providerId===p.id);
     const rows=keys.map(k=>line(k.alias,[k.archived?'已归档':p.defaultKeyId===k.id?'默认':'',k.nativeId?'原生引用':a.vault.get(a.d(),k.id)?'本次已记住':'待输入'].filter(Boolean).join(' · '),
         ()=>keyForm(a,p,k),!k.archived&&button('拉取',()=>pull(a,[k.id]),'quiet')));
-    a.detail(p.name,el('small',p.url),button('添加密钥',()=>keyForm(a,p),'primary'),...rows,
-        el('p','原生引用只保存 ID。临时输入只用于本次直连，不能自动切换酒馆的密钥。'));
+    a.detail(p.name,el('small',p.url),button('添加密钥',()=>keyForm(a,p),'primary'),button('查看收藏',()=>a.nav('favorites')),...rows,
+        el('p','主聊天使用酒馆密钥编号。手动绑定时，请将对应原生密钥的标签设为 Yunqi 加空格和完整地址，末尾不加斜杠。'));
 }
 function keyForm(a,p,k) {
     const alias=input('密钥别名',k?.alias),note=input('密钥备注',k?.note);
@@ -115,7 +143,7 @@ function keyForm(a,p,k) {
     const direct=directInput(a);
     const options=el('div');
     const inspect=button('读取原生引用',()=>a.run(async signal=>{
-        const rows=await nativeReferences(p.protocol,{context:a.ctx,signal});
+        const rows=await nativeReferences(p.protocol,{context:a.ctx,signal,readOnlyHttp:!!a.options.native});
         options.replaceChildren();
         rows.forEach((r,i)=>options.append(button((r.active?'当前 · ':'')+'引用 '+(i+1)+' · '+r.nativeId.slice(-6),()=>{nativeId.value=r.nativeId;})));
         a.msg(rows.length?'请选择引用，未更换活动密钥。':'未找到对应的原生引用。');
@@ -123,14 +151,14 @@ function keyForm(a,p,k) {
     const [wrap,active]=tick('设为渠道默认',p.defaultKeyId===k?.id||!p.defaultKeyId);
     const save=button('保存密钥',()=>{
         let commit;
-        a.save(d=>{
+        a.save(async d=>{
+            if(direct.persist.checked&&!direct.field.value.trim())throw Error('KEY_REQUIRED');
             const saved=put(d,'keys',{...k,alias:alias.value.trim(),note:note.value,nativeId:nativeId.value.trim()||null,type:keyTypes[p.protocol],providerId:p.id});
             const current=byId(d.providers,p.id);
             if(active.checked)current.defaultKeyId=saved.id;
             else if(current.defaultKeyId===saved.id)current.defaultKeyId=null;
             if(direct.field.value){
-                commit=a.vault.prepare(d,saved.id,direct.field.value);
-                direct.field.value='';
+                commit=await direct.prepare(d,saved,current);
             }
         },null,()=>{commit?.();keysPage(a,byId(a.d().providers,p.id));});
     },'primary');

@@ -1,4 +1,4 @@
-import {check,empty,validate,decode} from '../core/workspace.js';
+import {check,empty,validate,decode,nativeId} from '../core/workspace.js';
 import {request} from '../adapters/host.js';
 
 const encodeState=data=>{
@@ -53,6 +53,8 @@ export class HostStore {
             {method:'POST',headers,body:JSON.stringify(body)},this.signal);
         check(result?.store==='amp-v1' && typeof result.scope==='string' && /^[0-9a-f]{64}$/.test(result.scope),'BAD_STORE');
         check(!this.#scope || this.#scope===result.scope,'SCOPE_CHANGED');
+        if(route==='enroll')return nativeId(result.nativeId);
+        if(route==='read')this.canEnroll=result.canEnroll===true;
         if (route==='history') {
             const rows=result.revisions;
             check(Array.isArray(rows) && rows.length<=2000 &&
@@ -65,6 +67,10 @@ export class HostStore {
         return {revision:result.revision,data};
     }
     read() { return this.#call('read',{}); }
+    async enroll(url,token) {
+        check(this.canEnroll,'UNSUPPORTED');
+        return this.#call('enroll',{scope:this.#scope,url,token});
+    }
     history() { return this.#call('history',{scope:this.#scope}); }
     snapshot(revision) { return this.#call('snapshot',{scope:this.#scope,revision}); }
     async save(revision,data) {

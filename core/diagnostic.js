@@ -10,7 +10,7 @@ function modelId(value,token) {
 
 export function createDiagnostics(send) {
     async function nativeReferences(protocol,opts={}) {
-        const result=await timed(opts,async signal=>({rows:await readReferences(send,protocol,opts.context,signal)}));
+        const result=await timed(opts,async signal=>({rows:await readReferences(send,protocol,opts.context,signal,opts.readOnlyHttp)}));
         return result.rows;
     }
     async function listModels(opts) {

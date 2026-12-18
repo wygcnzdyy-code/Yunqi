@@ -181,7 +181,7 @@ export function mount(root,context,options={}) {
         const secure=options.demo || location.protocol==='https:' || ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
         let source;
         try {
-            if (!secure || !caps.headers) throw Error('NO_HOST');
+            if ((!secure&&!options.native) || !caps.headers) throw Error('NO_HOST');
             store=new HostStore(context,life.signal);
             catalog=new Catalog(store);
             await catalog.refresh();
@@ -197,7 +197,7 @@ export function mount(root,context,options={}) {
             store=new SessionStore(source??options.seed);
             catalog=new Catalog(store);
             await catalog.refresh();
-            mode.textContent=(!secure?'HTTP 传输风险 · 禁用同步。':'')+(source?'已读取原生副本。':'')+'仅当前会话 · 刷新前请导出文件';
+            mode.textContent=(!secure?'HTTP 传输风险。':'')+(source?'已读取原生副本。':'')+'仅当前会话 · 刷新前请导出文件';
         }
         show('mine');toggle(false);scanBtn.disabled=false;
         options.ready?.({catalog,store,cloud,context,life,

@@ -1,5 +1,6 @@
 // Narrow adapters for source-audited host paths; no command strings, per-request
 // global credential rotation or replay of a saved host settings payload.
+import {chatRoute} from './chat-route.js';
 import {endpoint} from '../core/workspace.js';
 import {coordinator,Registry,requireSwitch} from '../core/switch.js';
 import {request} from './host.js';
@@ -171,7 +172,7 @@ function hostAdapter({host,chat,loader,context,getScan,requestJSON,secret,contro
     return {resource:image?'st:sd:model':'st:chat:model',capability:image?'image':'chat',read,preflight,write,verify};
 }
 
-export function createSwitcher({context,getData,getScan=()=>null,onCommit,onStage,onRollback,
+export function createSwitcher({context,tabRouting,life,onInvalid,getData,getScan=()=>null,onCommit,onStage,onRollback,
     loadModules=modules,requestJSON=request,secret=activeReference,
     control=selector=>document.querySelector(selector),lock=exclusive,timeoutMs}) {
     const registry=new Registry();
@@ -187,11 +188,26 @@ export function createSwitcher({context,getData,getScan=()=>null,onCommit,onStag
     };
     registry.register('main',factory);
     registry.register(imageId,factory);
-    const resolve=(binding,signal)=>{
+    const tab=tabRouting&&life?chatRoute({context,getData,requestJSON,life,onInvalid}):null;
+    const resolve=async(binding,signal,desired)=>{
+        if(tab&&!binding&&(desired?.protocol==='custom'||tab.active())){
+            requireSwitch(!desired||desired.protocol==='custom','请先退出云启线路，再切换原生引用。');
+            const version=await requestJSON('/version',{},signal);
+            requireSwitch(checkHostVersion(version),unsupported);
+            const {host,chat}=await loadModules(false);
+            if(!tab.active()&&globalThis.isSecureContext&&desired?.nativeId&&
+                chat.oai_settings?.chat_completion_source==='custom'&&
+                chat.oai_settings.custom_url?.replace(/\/$/,'')===desired.url){
+                const rows=await readReferences(fetch,'custom',context,signal);
+                if(rows.some(r=>r.active&&r.nativeId===desired.nativeId))return registry.resolve(binding,signal);
+            }
+            return tab.adapter(host,chat);
+        }
         if (binding?.plugin?.adapterId==='unverified' && binding.plugin.pluginId==='stable-diffusion') {
             binding={...binding,plugin:{...binding.plugin,adapterId:imageId}};
         }
         return registry.resolve(binding,signal);
     };
-    return coordinator({getData,resolve,onStage,onCommit,onRollback,exclusive:lock,timeoutMs});
+    const guard=run=>tab&&!globalThis.navigator?.locks?.request&&lock===exclusive&&globalThis.location?.protocol==='http:'&&!['127.0.0.1','localhost','[::1]'].includes(location.hostname)?run():lock(run);
+    return {...coordinator({getData,resolve,onStage,onCommit,onRollback,exclusive:guard,timeoutMs}),tab};
 }

@@ -8,13 +8,21 @@ function credentials(d,keyId,boxes,vault) {
     const wrap=el('div',undefined,'credential');
     wrap.append(el('strong',provider.name+' / '+key.alias),el('code',provider.url));
     const field=input('一次性密钥','','password');
-    const mode=select('请求方式',vault.get(d,keyId)?[['session','本次已记住的密钥'],['direct','改用一次性密钥']]:key.nativeId?[['host','原生引用 · 尾号 '+key.nativeId.slice(-6)],['direct','浏览器直连']]:[['direct','浏览器直连']]);
+    const host=key.nativeId&&window.isSecureContext&&(provider.protocol!=='custom'||['https://api.openai.com/v1','https://openrouter.ai/api/v1'].includes(provider.url.replace(/\/$/,'')));
+    const mode=select('请求方式',vault.get(d,keyId)?[['session','本次已记住的密钥'],['direct','改用一次性密钥']]:host?[['host','原生引用 · 尾号 '+key.nativeId.slice(-6)],['direct','浏览器直连']]:[['direct','浏览器直连']]);
+    if(!window.isSecureContext&&!vault.get(d,keyId)){
+        const [warning,accepted]=tick('已知 HTTP 页面可能泄露密钥，允许本次直连。');
+        field.disabled=true;
+        accepted.onchange=()=>{field.disabled=!accepted.checked;if(field.disabled)field.value='';};
+        wrap.append(warning);
+    }
+    if(key.nativeId&&mode.value==='direct')wrap.append(el('small','酒馆不会回传原生密钥。直连拉取需再输入一次，或直接手动添加模型。'));
     mode.onchange=()=>{field.hidden=mode.value!=='direct';field.value='';};
     mode.onchange();wrap.append(mode,field);
     boxes.push(wrap);
     return {
         read(){
-            if(mode.value==='direct'&&!field.value.trim())throw Error('KEY_REQUIRED');
+            if(mode.value==='direct'&&(field.disabled||!field.value.trim()))throw Error('KEY_REQUIRED');
             return {provider,key,approvedUrl:provider.url,approvedNativeId:mode.value==='host'?key.nativeId:undefined,
                 token:mode.value==='direct'?field.value.trim():mode.value==='session'?vault.get(d,keyId):undefined};
         },
@@ -23,7 +31,7 @@ function credentials(d,keyId,boxes,vault) {
 }
 function consent(a,jobs,opts) {
     if(a.options.demo)return a.detail('离线样例',el('p','体验页不会发起外部请求。请在酒馆扩展内使用自己的渠道。'));
-    if(!window.isSecureContext)return a.detail('访问不安全',el('p','请先使用可信的 HTTPS 入口，当前已禁止输入密钥及发送请求。'));
+    if(!window.isSecureContext&&!a.options.native)return a.detail('访问不安全',el('p','请先使用可信的 HTTPS 入口，当前已禁止输入密钥及发送请求。'));
     const draft=a.session.catalog.current,d=draft.data;
     const boxes=[],keys=new Map();
     for(const job of jobs) if(!keys.has(job.keyId))keys.set(job.keyId,credentials(d,job.keyId,boxes,a.vault));
@@ -42,7 +50,7 @@ function consent(a,jobs,opts) {
         let count=0;
         for(const job of jobs) {
             if(signal.aborted)break;
-            const args={...config.get(job.keyId),context:a.ctx,signal};
+            const args={...config.get(job.keyId),allowHttp:!!a.options.native,context:a.ctx,signal};
             const title=job.id?display(d,job.id):args.provider.name+' / '+args.key.alias;
             a.msg('正在检查 '+title);
             try {
@@ -78,7 +86,7 @@ function consent(a,jobs,opts) {
         a.msg(info);
     },'准备请求…',true),'primary');
     a.detail(opts?'核对生成请求':'核对模型来源',
-        el('p','直连要求上游允许跨域；一次性密钥只在本次请求中使用。原生代理仅支持已核实的固定地址。'),
+        !window.isSecureContext&&el('p','HTTP 页面可能遭篡改或泄露密钥。建议先使用 HTTPS。','error'),el('p','直连要求上游允许跨域；一次性密钥只在本次请求中使用。原生代理仅支持已核实的固定地址。'),
         ...boxes,opts&&el('small','每项请求设置输出上限 128 Token，实际计费以上游为准。'),agree,action);
 }
 export function pull(a,keyIds) {
